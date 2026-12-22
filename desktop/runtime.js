@@ -219,7 +219,7 @@ export function startMornyeDesktop({ css, markup }) {
         mark(row, 'data-mornye-reply')
       } else mark(source, 'data-mornye-bubble')
       // Index rendered text only; never surface URL parameters in summaries/search.
-      const value = read(source).replace(/\b(?:https?:\/\/|www\.)[^\s<>{}\[\]]+/gi, ' ').replace(/\s+/g, ' ').trim()
+      const value = read(source).replace(/\b(?:https?:\/\/|www\.)[^\s<>]+/gi, ' ').replace(/\s+/g, ' ').trim()
       const clock = find('MessageIconActions', 'timeStart', row) || find('MessageIconActions', 'timeEnd', row)
       if (!value) return []
       const entry = { row, index, text: value, time: clockText(clock), speaker: assistant ? 'MORNYE' : 'YOU' }
@@ -244,9 +244,17 @@ export function startMornyeDesktop({ css, markup }) {
     const stop = firstVisible(scope, 'button[aria-label="停止生成"],button[aria-label="Stop generating"]')
     const live = firstVisible(chat, '[data-chat-running]:not([data-holding])')
     const liveLabel = live ? (find('ChatView', 'runningText', live) || live).textContent.trim() : label
-    const tool = turn.some(row => row.dataset.chatFlowKind === 'tool-call' && [...row.querySelectorAll('[data-state="running"]')].some(visible))
+    const explicitTool = turn.some(row => row.dataset.chatFlowKind === 'tool-call' && [...row.querySelectorAll('[data-state="running"]')].some(visible))
     const streaming = turn.some(row => [...row.querySelectorAll('[data-streaming="true"]')].some(visible))
-    const running = tool || stop || live || streaming || /^(?:深度求索中|Deep diving)/i.test(label)
+    const running = explicitTool || stop || live || streaming || /^(?:深度求索中|Deep diving)/i.test(label)
+    // Standard and compact layouts hide individual tools. Finished groups keep
+    // their last activity type, but only the current live header has a shimmer.
+    const turnId = turn[0]?.dataset.chatTurn
+    const groupedTool = running && turnId && [...chat.querySelectorAll('[data-step-process] button[data-process-activity]')].some(button =>
+      button.closest('[data-step-process]').dataset.chatTurn === turnId && inMain(button) &&
+      !['thinking', 'context', 'questions'].includes(button.dataset.processActivity) &&
+      button.querySelector('[data-shimmer]:not([data-shimmer="false"])') && !/^(?:准备|Preparing\b)/i.test(button.textContent.trim()))
+    const tool = explicitTool || groupedTool
     const failed = turn.some(row => ['turn-error', 'turn-max-tokens'].includes(row.dataset.chatFlowKind)) || /^(?:处理失败|Failed)$/i.test(label)
     const stopped = /^(?:已停止|Stopped)$/i.test(label)
     const done = /^(?:用时|已完成|Took\b|Worked\b|Completed\b)/i.test(label) || turn.some(row => row.dataset.chatFlowKind === 'turn-tail')
@@ -371,6 +379,7 @@ export function startMornyeDesktop({ css, markup }) {
   observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['data-rightbar-collapsed', 'data-rightbar-fullscreen', 'data-sidebar-right-open', 'data-sidebar-collapsed', 'data-ds-dark-theme',
       'data-conversation-session', 'data-content-phase', 'data-chat-group-part', 'data-turn-process-hidden', 'data-holding',
+      'data-chat-turn', 'data-process-activity', 'data-shimmer',
       'aria-label', 'aria-selected', 'aria-expanded', 'data-chat-flow-kind', 'data-streaming', 'data-state', 'hidden', 'aria-hidden', 'open', 'class', 'style'] })
   listen(window, 'resize', schedule)
   paintPreferences()

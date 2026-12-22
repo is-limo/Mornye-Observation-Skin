@@ -1,4 +1,4 @@
-param([string]$PackageDirectory, [ValidateSet('0.4.0','0.4.1','0.4.2','0.4.3')][string]$FromVersion = '0.4.3')
+param([string]$PackageDirectory, [ValidateSet('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4')][string]$FromVersion = '0.4.4')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path $repo ('work\installer-test-' + [Guid]::NewGuid().ToString('N'))
@@ -31,6 +31,19 @@ $original = '{"name":"dsh-profile-desktop","private":true,"dependencies":{"other
 Write-TestArchive '0.3.0-rc.4'
 & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData -CheckOnly
 if (Test-Path -LiteralPath (Join-Path $testData 'extensions')) { throw 'CheckOnly changed files' }
+# A first install must not leave a half-created extension that prevents retry.
+$heldSource = [IO.File]::Open((Join-Path $pluginBuild 'client.js'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+try {
+  $blocked = $false
+  try { & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData }
+  catch { $blocked = $true }
+  if (-not $blocked) { throw 'Unexpected install while the source client was unreadable' }
+} finally { $heldSource.Dispose() }
+foreach ($path in @('extensions\dsh-mornye-desktop-skin', 'profiles\desktop\node_modules\dsh-mornye-desktop-skin',
+                      'profiles\desktop\.mornye-desktop-skin-state.json', 'profiles\desktop\lock')) {
+  if (Test-Path -LiteralPath (Join-Path $testData $path)) { throw "Failed first install left $path" }
+}
+if ([IO.File]::ReadAllText($manifestPath) -cne $original) { throw 'Failed first install changed profile' }
 & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData
 $installed = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($installed.dsh.profile.bundles -notcontains 'dsh-mornye-desktop-skin') { throw 'Missing skin bundle' }
@@ -57,7 +70,7 @@ foreach ($directory in @($extensionDir, $moduleDir)) {
   $pluginFile = Join-Path $directory 'package.json'
   $plugin = [IO.File]::ReadAllText($pluginFile) | ConvertFrom-Json
   $plugin.version = $FromVersion
-  if ($FromVersion -ne '0.4.3') { $plugin.mornye.desktopVersion = '0.1.7-rc.2' }
+  if ($FromVersion -notin @('0.4.3','0.4.4')) { $plugin.mornye.desktopVersion = '0.1.7-rc.2' }
   [IO.File]::WriteAllText($pluginFile, ($plugin | ConvertTo-Json -Depth 20), $utf8)
   [IO.File]::WriteAllText((Join-Path $directory 'client.js'), '// previous client', $utf8)
 }
@@ -90,7 +103,7 @@ if ([IO.File]::ReadAllText((Join-Path $extensionDir 'client.js')) -cne '// previ
 & $installerPath -DshPath $testApp -DshHome $testData -Upgrade
 if ([IO.File]::ReadAllText($manifestPath) -cne $beforeUpgrade) { throw 'Upgrade changed desktop profile' }
 $afterState = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
-if ($afterState.version -ne '0.4.4' -or $afterState.originalManifestBase64 -cne $state.originalManifestBase64 -or $afterState.installedManifestSha256 -ne $state.installedManifestSha256) { throw 'Upgrade lost original recovery data' }
+if ($afterState.version -ne '0.4.5' -or $afterState.originalManifestBase64 -cne $state.originalManifestBase64 -or $afterState.installedManifestSha256 -ne $state.installedManifestSha256) { throw 'Upgrade lost original recovery data' }
 foreach ($directory in @($extensionDir, $moduleDir)) {
   foreach ($file in @('package.json', 'client.js', 'index.js', 'cordis.patch.yml')) {
     if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $pluginBuild $file)).Hash) { throw "Incorrect upgrade: $file" }

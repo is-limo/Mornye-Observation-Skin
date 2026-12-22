@@ -130,6 +130,56 @@ try {
   assert.equal(await content('cache-hit'), '99.2%')
   assert.equal(await content('session-state'), 'RUNNING')
   assert.equal(await content('turn-elapsed'), '1分 2秒')
+  // The standard desktop view collapses tool rows but keeps a live group header.
+  await page.evaluate(() => {
+    const live = document.querySelector('[data-chat-running]')
+    const group = document.createElement('div')
+    group.dataset.stepProcess = ''
+    group.dataset.chatTurn = '1'
+    group.innerHTML = '<button data-process-activity="commands" aria-expanded="false"><span data-shimmer="true">正在运行命令</span></button>' +
+      '<div data-step-process-body hidden><div data-chat-flow-kind="tool-call"><i data-state="running">PRIVATE_TOOL</i></div></div>'
+    live.before(group)
+  })
+  await settle()
+  assert.equal(await content('session-state'), 'RUNNING', 'Do not use a header from an earlier turn')
+  const group = page.locator('[data-step-process][data-chat-turn]')
+  await group.evaluate(el => { el.dataset.chatTurn = '2' })
+  await settle()
+  assert.equal(await content('session-state'), 'TOOL', 'The current visible group reports active tool use')
+  assert.doesNotMatch(await content('skin-layer'), /PRIVATE_TOOL/)
+  await group.evaluate(el => { el.querySelector('button').dataset.processActivity = 'thinking' })
+  await settle()
+  assert.equal(await content('session-state'), 'RUNNING', 'Thinking is not a tool')
+  await group.evaluate(el => {
+    el.querySelector('button').dataset.processActivity = 'commands'
+    el.querySelector('span').textContent = 'Preparing to run commands'
+  })
+  await settle()
+  assert.equal(await content('session-state'), 'RUNNING', 'Preparation alone is not execution')
+  await group.evaluate(el => { el.querySelector('span').textContent = 'Running commands' })
+  await settle()
+  assert.equal(await content('session-state'), 'TOOL')
+  await group.evaluate(el => { el.hidden = true })
+  await settle()
+  assert.equal(await content('session-state'), 'RUNNING', 'Hidden groups are ignored')
+  await group.evaluate(el => {
+    el.hidden = false
+    el.querySelector('span').removeAttribute('data-shimmer')
+    el.querySelector('span').textContent = '执行了命令'
+  })
+  await settle()
+  assert.equal(await content('session-state'), 'RUNNING', 'Completed headers can retain the action type')
+  await group.evaluate(el => el.remove())
+  await page.evaluate(() => {
+    const bubble = document.querySelector('[data-chat-turn="2"] [data-message-bubble]')
+    bubble.textContent = '观测 https://[::1]:8123/?token=EXCLUDE_IPV6 https://example.invalid/?user[]=EXCLUDE_ARRAY 继续'
+  })
+  await settle()
+  assert.equal(await page.locator('#mornye-activity-list .mornye-dialog-nav__summary').first().textContent(), '观测 继续')
+  await page.locator('#mornye-history-search summary').click()
+  await page.locator('#mornye-dialog-query').fill('EXCLUDE_')
+  assert.equal(await page.locator('#mornye-search-results button').count(), 0)
+  await page.keyboard.press('Escape')
   await page.evaluate(() => {
     const indicator = document.querySelector('[data-chat-running]')
     indicator.setAttribute('data-holding', '')

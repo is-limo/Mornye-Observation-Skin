@@ -75,7 +75,9 @@ try {
   const row = page.locator('[data-row-key^="session:"]').filter({ hasText: '整理今天的观测笔记' }).first()
   const workspace = page.getByText('观测记录', { exact: true }).first()
   await workspace.waitFor()
-  if (!await row.isVisible()) await workspace.click()
+  // Wait for the initial workspace expansion before deciding if a click is needed.
+  const expanded = await row.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
+  if (!expanded) await workspace.click()
   await row.click()
   const rail = page.locator('#mornye-observation-panel')
   await rail.waitFor()

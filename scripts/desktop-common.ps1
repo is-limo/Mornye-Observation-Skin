@@ -1,9 +1,10 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:MornyeName = 'dsh-mornye-desktop-skin'
-$script:MornyeVersion = '0.4.4'
+$script:MornyeVersion = '0.4.5'
 $script:RequiredDesktop = '0.3.0-rc.4'
-$script:PluginFiles = @('index.js', 'cordis.patch.yml', 'client.js', 'package.json')
+# Rollback verifies package ownership through the manifest before removing files.
+$script:PluginFiles = @('package.json', 'index.js', 'cordis.patch.yml', 'client.js')
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Get-MornyePaths([string]$DshPath, [string]$DshHome) {
@@ -65,8 +66,8 @@ function Get-MornyeUpgradeState($Paths) {
   if (-not (Test-Path -LiteralPath $Paths.State -PathType Leaf)) { throw 'No managed installation to upgrade. Omit -Upgrade for a fresh install.' }
   $state = Read-Json $Paths.State
   $dependency = 'file:' + $Paths.Extension.Replace('\', '/')
-  if ($state.name -ne $script:MornyeName -or $state.version -notmatch '^0\.4\.[0-3]$' -or $state.dependency -ne $dependency) {
-    throw 'Expected a managed Mornye desktop skin 0.4.0 through 0.4.3 in this data directory.'
+  if ($state.name -ne $script:MornyeName -or $state.version -notmatch '^0\.4\.[0-4]$' -or $state.dependency -ne $dependency) {
+    throw 'Expected a managed Mornye desktop skin 0.4.0 through 0.4.4 in this data directory.'
   }
   if ($profile.name -ne 'dsh-profile-desktop' -or $profile.dependencies.PSObject.Properties[$script:MornyeName].Value -ne $dependency -or
       @($profile.dsh.profile.bundles | Where-Object { $_ -eq $script:MornyeName }).Count -ne 1) {
