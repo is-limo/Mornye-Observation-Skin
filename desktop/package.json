@@ -1,6 +1,6 @@
 {
   "name": "dsh-mornye-desktop-skin",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Mornye Observation Skin for DeepSeek Harness desktop 0.3.0-rc.4",
   "type": "module",
   "main": "./index.js",

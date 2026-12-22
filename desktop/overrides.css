@@ -20,7 +20,7 @@ body[data-mornye-desktop="ready"] #mornye-observation-topbar {
 .mornye-topbar__brand { padding: 0 22px; }
 .mornye-topbar__terminal { min-width: 0; padding: 0 22px; gap: 14px; }
 .mornye-topbar__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#mornye-appearance-toggle { display: inline-flex !important; pointer-events: auto; flex-shrink: 0; }
+#mornye-appearance-toggle { display: inline-grid !important; place-items: center; pointer-events: auto; flex-shrink: 0; }
 body[data-mornye-desktop="ready"] #mornye-appearance-panel {
   display: none; position: fixed; z-index: 30; top: calc(var(--mornye-titlebar-height) + 68px);
   left: auto; right: 18px; width: min(292px, calc(100vw - 36px)); pointer-events: auto;

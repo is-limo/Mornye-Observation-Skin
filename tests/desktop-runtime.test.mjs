@@ -11,6 +11,13 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 980 } })
 page.setDefaultTimeout(5000)
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
+async function checkAppearanceIcon() {
+  const button = await page.locator('#mornye-appearance-toggle').boundingBox()
+  const icon = await page.locator('#mornye-appearance-toggle svg').boundingBox()
+  const dx = icon.x + icon.width / 2 - button.x - button.width / 2
+  const dy = icon.y + icon.height / 2 - button.y - button.height / 2
+  assert.ok(Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5, `Appearance icon off center by (${dx}, ${dy}) CSS px`)
+}
 async function checkConversationAvatar(size = 40) {
   const seat = await page.locator('[data-chat-flow-kind="assistant-step"]').first().evaluate(el => {
     const row = getComputedStyle(el)
@@ -53,8 +60,10 @@ assert.equal(await page.locator('#mornye-stat-steps').textContent(), '4')
 assert.match(await page.locator('#mornye-loaded-count').textContent(), /^4 LOADED$/)
 assert.equal(await page.locator('[data-mornye-center]').evaluate(el => getComputedStyle(el).paddingRight), '288px')
 assert.equal(await page.locator('#mornye-appearance-panel').isVisible(), false)
+await checkAppearanceIcon()
 await page.locator('#mornye-appearance-toggle').click()
 assert.equal(await page.locator('#mornye-appearance-panel').isVisible(), true)
+await checkAppearanceIcon()
 await page.locator('[data-mornye-accent="gold"]').click()
 await page.locator('#mornye-motion-preset').selectOption('still')
 assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mornye.desktop.appearance.v1')).accent), 'gold')
@@ -83,8 +92,10 @@ for (const width of [1000, 760, 480]) {
   await page.waitForSelector('body[data-mornye-rail="false"]')
   assert.equal(await page.locator('#mornye-observation-panel').isVisible(), false)
   await checkConversationAvatar(width <= 520 ? 32 : 40)
+  await checkAppearanceIcon()
   await page.locator('#mornye-appearance-toggle').click()
   assert.equal(await page.locator('#mornye-appearance-panel').isVisible(), true)
+  await checkAppearanceIcon()
   await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 }

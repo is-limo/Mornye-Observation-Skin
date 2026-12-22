@@ -1,4 +1,4 @@
-# 莫宁 Observation Skin · 桌面版 0.4.3
+# 莫宁 Observation Skin · 桌面版 0.4.4
 
 适用于 **Windows DeepSeek Harness Desktop `0.3.0-rc.4`**。保留浅蓝灰工作台、金色刻度、莫宁身份卡、圆形头像和聊天导航。皮肤通过 DSH 的客户端插件接口运行，官方程序文件保持原样。
 
@@ -7,11 +7,11 @@
 ## 安装或原地升级
 
 1. 确认 DSH 已经启动过一次，生成了 `desktop` 配置。按 [DSH 官方桌面说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md) 完全退出应用，包括托盘中的进程。
-2. 解压 `Mornye-Observation-Skin-Desktop-0.4.3.zip`，在包含 `install-desktop.ps1` 的目录打开 PowerShell。示例中的 `D:\dsh` 指包含 `DeepSeek Harness.exe` 的目录，请按实际位置调整。
+2. 解压 `Mornye-Observation-Skin-Desktop-0.4.4.zip`，在包含 `install-desktop.ps1` 的目录打开 PowerShell。示例中的 `D:\dsh` 指包含 `DeepSeek Harness.exe` 的目录，请按实际位置调整。
 3. 根据当前安装情况执行下面一组命令。第一条命令只检查，检查通过后再执行第二条。
 4. 启动 DSH，选择**浅色主题**，进入已有对话。
 
-**已用本项目安装器安装 0.4.0、0.4.1 或 0.4.2** 时，原地升级可保留当前配置、其他插件及首次安装时的卸载记录。
+**已用本项目安装器安装 0.4.0 至 0.4.3** 时，原地升级可保留当前配置、其他插件及首次安装时的卸载记录。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-desktop.ps1 -DshPath 'D:\dsh' -Upgrade -CheckOnly
@@ -41,7 +41,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-desktop.ps1 -D
 
 ## 卸载与恢复
 
-完全退出 DSH 后执行下列命令。已安装 0.4.3 且需要重装时，也可先卸载再按首次安装步骤操作。
+完全退出 DSH 后执行下列命令。已安装 0.4.4 且需要重装时，也可先卸载再按首次安装步骤操作。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\uninstall-desktop.ps1 -DshPath 'D:\dsh'
