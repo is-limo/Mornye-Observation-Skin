@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$DshPath, [string]$DshHome, [switch]$CheckOnly)
+param([string]$DshPath, [string]$DshHome, [switch]$CheckOnly, [switch]$Upgrade)
 . (Join-Path $PSScriptRoot 'scripts\desktop-common.ps1')
 $paths = Get-MornyePaths $DshPath $DshHome
 Assert-DesktopVersion $paths
@@ -7,16 +7,22 @@ if (-not (Test-Path -LiteralPath $paths.Manifest -PathType Leaf)) { throw 'Launc
 $source = Join-Path $PSScriptRoot 'dist\desktop'
 if (-not (Test-Path -LiteralPath $source)) { $source = Join-Path $PSScriptRoot 'desktop-plugin' }
 $pkg = Read-Json (Join-Path $source 'package.json')
-if ($pkg.name -ne $script:MornyeName -or $pkg.version -ne $script:MornyeVersion) { throw 'Build the matching desktop plugin first (node scripts/build-desktop.mjs).' }
-foreach ($file in @('index.js', 'client.js', 'cordis.patch.yml')) {
+if ($pkg.name -ne $script:MornyeName -or $pkg.version -ne $script:MornyeVersion -or $pkg.mornye.desktopVersion -ne $script:RequiredDesktop) { throw 'Build the matching desktop plugin first (node scripts/build-desktop.mjs).' }
+foreach ($file in $script:PluginFiles) {
   if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) { throw "Incomplete release: $file" }
 }
 $profile = Read-Json $paths.Manifest
 if ($profile.name -ne 'dsh-profile-desktop') { throw 'The selected data directory is not a desktop profile.' }
+if ($Upgrade -and $CheckOnly) { $null = Get-MornyeUpgradeState $paths }
 if ($CheckOnly) { Write-Host "Compatible: desktop $script:RequiredDesktop, skin $script:MornyeVersion. No files changed."; return }
 Assert-Stopped $paths
+if ($Upgrade) {
+  Update-MornyeDesktop $paths $source
+  Write-Host "Upgraded Mornye Desktop Skin to $script:MornyeVersion. Existing profile preserved." -ForegroundColor Green
+  return
+}
 foreach ($path in @($paths.Extension, $paths.Module, $paths.State)) {
-  if (Test-Path -LiteralPath $path) { throw "A skin installation already exists. Uninstall it first: $path" }
+  if (Test-Path -LiteralPath $path) { throw "A skin installation already exists. Use -Upgrade for a managed earlier version: $path" }
 }
 if ($null -ne $profile.dependencies.PSObject.Properties[$script:MornyeName] -or @($profile.dsh.profile.bundles) -contains $script:MornyeName) { throw 'The profile already references this skin. Remove it with the matching uninstaller first.' }
 $lock = Enter-ProfileLock $paths
@@ -31,10 +37,10 @@ try {
   if ($null -ne $profile.dependencies.PSObject.Properties[$script:MornyeName] -or @($profile.dsh.profile.bundles) -contains $script:MornyeName) { throw 'The skin is already registered.' }
   New-Item -ItemType Directory -Path $paths.Extension -Force | Out-Null
   $createdExtension = $true
-  foreach ($file in @('package.json', 'index.js', 'client.js', 'cordis.patch.yml')) { Copy-Item -LiteralPath (Join-Path $source $file) -Destination $paths.Extension }
+  foreach ($file in $script:PluginFiles) { Copy-Item -LiteralPath (Join-Path $source $file) -Destination $paths.Extension }
   New-Item -ItemType Directory -Path $paths.Module -Force | Out-Null
   $createdModule = $true
-  foreach ($file in @('package.json', 'index.js', 'client.js', 'cordis.patch.yml')) { Copy-Item -LiteralPath (Join-Path $source $file) -Destination $paths.Module }
+  foreach ($file in $script:PluginFiles) { Copy-Item -LiteralPath (Join-Path $source $file) -Destination $paths.Module }
   $dependency = 'file:' + $paths.Extension.Replace('\', '/')
   $profile.dependencies | Add-Member -NotePropertyName $script:MornyeName -NotePropertyValue $dependency
   $profile.dsh.profile.bundles = @($profile.dsh.profile.bundles) + $script:MornyeName

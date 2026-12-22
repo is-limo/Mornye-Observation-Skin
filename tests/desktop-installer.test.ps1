@@ -1,6 +1,12 @@
+param([string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path $repo ('work\installer-test-' + [Guid]::NewGuid().ToString('N'))
+$pluginBuild = Join-Path $repo 'dist\desktop'
+if ($PackageDirectory) {
+  $repo = (Resolve-Path -LiteralPath $PackageDirectory).Path
+  $pluginBuild = Join-Path $repo 'desktop-plugin'
+}
 $testApp = Join-Path $testRoot 'app'
 $testData = Join-Path $testRoot 'data'
 $profileDir = Join-Path $testData 'profiles\desktop'
@@ -22,7 +28,7 @@ $manifestPath = Join-Path $profileDir 'package.json'
 $original = '{"name":"dsh-profile-desktop","private":true,"dependencies":{"other-plugin":"file:../other"},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app","other-plugin"]}}}'
 [IO.File]::WriteAllText($manifestPath, $original, $utf8)
 [IO.File]::WriteAllText((Join-Path $profileDir 'cordis.patch.yml'), '# preserve exactly', $utf8)
-Write-TestArchive '0.1.7-rc.2'
+Write-TestArchive '0.3.0-rc.4'
 & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData -CheckOnly
 if (Test-Path -LiteralPath (Join-Path $testData 'extensions')) { throw 'CheckOnly changed files' }
 & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData
@@ -39,10 +45,62 @@ $modified = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $modified.dependencies | Add-Member -NotePropertyName 'later-plugin' -NotePropertyValue '1.0.0'
 $modified.dsh.profile.bundles += 'later-plugin'
 [IO.File]::WriteAllText($manifestPath, ($modified | ConvertTo-Json -Depth 20), $utf8)
+# Simulate DSH updating its own profile after a managed 0.4.2 installation.
+$beforeUpgrade = [IO.File]::ReadAllText($manifestPath)
+$stateFile = Join-Path $profileDir '.mornye-desktop-skin-state.json'
+$extensionDir = Join-Path $testData 'extensions\dsh-mornye-desktop-skin'
+$moduleDir = Join-Path $profileDir 'node_modules\dsh-mornye-desktop-skin'
+$state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+$state.version = '0.4.2'
+[IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json -Depth 20), $utf8)
+foreach ($directory in @($extensionDir, $moduleDir)) {
+  $pluginFile = Join-Path $directory 'package.json'
+  $plugin = [IO.File]::ReadAllText($pluginFile) | ConvertFrom-Json
+  $plugin.version = '0.4.2'
+  $plugin.mornye.desktopVersion = '0.1.7-rc.2'
+  [IO.File]::WriteAllText($pluginFile, ($plugin | ConvertTo-Json -Depth 20), $utf8)
+  [IO.File]::WriteAllText((Join-Path $directory 'client.js'), '// previous client', $utf8)
+}
+$installerPath = Join-Path $repo 'install-desktop.ps1'
+$moduleClient = Join-Path $moduleDir 'client.js'
+& $installerPath -DshPath $testApp -DshHome $testData -Upgrade -CheckOnly
+if ([IO.File]::ReadAllText($moduleClient) -ne '// previous client') { throw 'Upgrade check wrote the client' }
+[IO.File]::WriteAllText($moduleClient, '// locally edited', $utf8)
+try { & $installerPath -DshPath $testApp -DshHome $testData -Upgrade; throw 'Divergent plugin copies were overwritten' }
+catch { if ($_.Exception.Message -notmatch 'differ') { throw } }
+if ([IO.File]::ReadAllText($moduleClient) -ne '// locally edited') { throw 'Local edits lost' }
+[IO.File]::WriteAllText($moduleClient, '// previous client', $utf8)
+$lockFile = Join-Path $profileDir 'lock'
+[IO.File]::WriteAllText($lockFile, 'busy', $utf8)
+try { & $installerPath -DshPath $testApp -DshHome $testData -Upgrade; throw 'Ignored profile lock' }
+catch { if ($_.Exception.Message -notmatch 'locked') { throw } }
+if ([IO.File]::ReadAllText($lockFile) -ne 'busy') { throw 'Foreign lock changed' }
+Remove-Item -LiteralPath $lockFile
+# A sharing violation in the second copy must also undo the first copy.
+$held = [IO.File]::Open($moduleClient, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+try {
+  $blocked = $false
+  try { & $installerPath -DshPath $testApp -DshHome $testData -Upgrade }
+  catch { $blocked = $true }
+  if (-not $blocked) { throw 'Unexpected success while the client was locked' }
+} finally { $held.Dispose() }
+if ([IO.File]::ReadAllText((Join-Path $extensionDir 'client.js')) -cne '// previous client' -or
+    [IO.File]::ReadAllText($moduleClient) -cne '// previous client' -or
+    ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json).version -ne '0.4.2') { throw 'Partial upgrade was not rolled back' }
+& $installerPath -DshPath $testApp -DshHome $testData -Upgrade
+if ([IO.File]::ReadAllText($manifestPath) -cne $beforeUpgrade) { throw 'Upgrade changed desktop profile' }
+$afterState = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+if ($afterState.version -ne '0.4.3' -or $afterState.originalManifestBase64 -cne $state.originalManifestBase64 -or $afterState.installedManifestSha256 -ne $state.installedManifestSha256) { throw 'Upgrade lost original recovery data' }
+foreach ($directory in @($extensionDir, $moduleDir)) {
+  foreach ($file in @('package.json', 'client.js', 'index.js', 'cordis.patch.yml')) {
+    if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $pluginBuild $file)).Hash) { throw "Incorrect upgrade: $file" }
+  }
+}
+if (Test-Path -LiteralPath $lockFile) { throw 'Upgrade leaked the profile lock' }
 & (Join-Path $repo 'uninstall-desktop.ps1') -DshPath $testApp -DshHome $testData
 $after = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($after.dependencies.'later-plugin' -ne '1.0.0' -or $after.dependencies.'other-plugin' -ne 'file:../other') { throw 'Uninstall lost other plugin changes' }
-Write-TestArchive '0.1.8'
+Write-TestArchive '0.3.0-rc.3'
 try { & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData; throw 'wrong version unexpectedly installed' }
 catch { if ($_.Exception.Message -notmatch 'requires desktop') { throw } }
-Write-Host 'Desktop installer checks passed: dry run, offline install, duplicate guard, exact rollback, preservation of later changes, version guard.'
+Write-Host 'Desktop installer checks passed: dry run, offline install, duplicate guard, exact rollback, managed upgrade, drift and lock guards, preservation of later changes, version guard.'

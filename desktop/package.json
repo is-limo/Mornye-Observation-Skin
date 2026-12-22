@@ -1,7 +1,7 @@
 {
   "name": "dsh-mornye-desktop-skin",
-  "version": "0.4.2",
-  "description": "Mornye Observation Skin for DeepSeek Harness desktop 0.1.7-rc.2",
+  "version": "0.4.3",
+  "description": "Mornye Observation Skin for DeepSeek Harness desktop 0.3.0-rc.4",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -17,6 +17,6 @@
       "inject": ["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-chat"]
     }
   },
-  "mornye": { "desktopVersion": "0.1.7-rc.2", "visualOnly": true },
+  "mornye": { "desktopVersion": "0.3.0-rc.4", "visualOnly": true },
   "license": "MIT"
 }

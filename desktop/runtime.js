@@ -34,6 +34,8 @@ export function startMornyeDesktop({ css, markup }) {
   let searchSignature = ''
   let focusedRow = null
   let watchedSidebar = null
+  let watchedFooter = null
+  let watchedBottom = null
   const tagged = new Map()
   const classes = new Map()
   const text = (id, value) => { const node = byId(id); if (node && node.textContent !== value) node.textContent = value }
@@ -44,11 +46,18 @@ export function startMornyeDesktop({ css, markup }) {
     if (!tagged.has(node)) tagged.set(node, new Set())
     tagged.get(node).add(key)
   }
-  // Resolve CSS module exports from their documented style tags, not build hashes.
+  // Desktop rc.4 splits the stylesheet owner and path. Older releases used one attribute.
+  const owners = {
+    AppFrame: 'layout', SidebarRoot: 'sidebar', InputBar: 'conversation', ConversationRoot: 'conversation',
+    UserMessageBubble: 'primitives', MarkdownText: 'primitives',
+  }
   const moduleClass = (name, part) => {
     const key = name + '/' + part
     if (classes.has(key)) return classes.get(key)
-    const tag = document.querySelector('style[data-plugin-css$="/' + name + '.module.css"]')
+    const path = '/' + name + '.module.css'
+    const owner = '@deepseek-ai/dsh-client-ui-' + (owners[name] || 'chat')
+    const tag = document.querySelector('style[data-plugin="' + owner + '"][data-path$="' + path + '"]')
+      || document.querySelector('style[data-plugin-css$="' + path + '"]')
     // Native class names may begin with an escaped digit (e.g. message clocks).
     const selectors = tag?.textContent.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (_, hex, char) =>
       hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : char)
@@ -60,7 +69,7 @@ export function startMornyeDesktop({ css, markup }) {
     const cls = moduleClass(name, part)
     return cls ? root.getElementsByClassName(cls)[0] : null
   }
-  const visible = node => Boolean(node && !node.closest('[hidden], [aria-hidden="true"]') &&
+  const visible = node => Boolean(node && !node.closest('[hidden], [aria-hidden="true"], [data-turn-process-hidden="true"]') &&
     node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
   const markAll = (name, part, attribute, root = document) => {
     const cls = moduleClass(name, part)
@@ -164,57 +173,107 @@ export function startMornyeDesktop({ css, markup }) {
   }
   listen(query, 'input', renderSearch)
   listen(history, 'toggle', () => { if (history.open) { renderSearch(); query.focus() } })
-  const readVisibleMessages = () => {
-    const rows = [...document.querySelectorAll('[data-chat-flow-kind]')].filter(row =>
-      ['user', 'steering', 'assistant-step'].includes(row.dataset.chatFlowKind) && visible(row))
-    return rows.flatMap((row, index) => {
+  const readVisibleMessages = rows => {
+    // rc.4 renders the reply clock in a separate turn-tail row, after the final step.
+    const tails = new Map()
+    for (const row of rows) {
+      if (row.dataset.chatFlowKind === 'turn-tail' && row.dataset.chatTurn) tails.set(row.dataset.chatTurn, row)
+    }
+    const replies = new Map()
+    const selectors = ['pre', 'script', 'style', 'button', '[aria-hidden="true"]', '[hidden]',
+      '[data-variant="think"]', '[data-turn-process-inline]', '[data-step-process]', '[data-message-attachments]']
+    for (const [name, part] of [['ReasoningRow', 'root'], ['AssistantMarkdown', 'reasoning'], ['AssistantMarkdown', 'actions']]) {
+      const cls = moduleClass(name, part)
+      if (cls) selectors.push('.' + CSS.escape(cls))
+    }
+    const excluded = selectors.join(',')
+    const read = node => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent
+      if (!(node instanceof Element) || node.matches(excluded)) return ''
+      const computed = getComputedStyle(node)
+      if (computed.display === 'none' || computed.visibility !== 'visible' || computed.opacity === '0') return ''
+      const children = node.matches('details:not([open])') ? [node.querySelector('summary')].filter(Boolean) : [...node.childNodes]
+      const value = children.map(read).join('')
+      return computed.display === 'inline' ? value : ' ' + value + ' '
+    }
+    const clockText = clock => {
+      if (visible(clock)) return clock.textContent.trim().split('·')[0].trim()
+      // rc.4 fades the action bar of historical turns until hover. Read only
+      // its clock, never opacity-hidden message text or a collapsed row.
+      const bar = clock?.closest('[data-clock]')
+      if (!bar || getComputedStyle(bar).opacity !== '0' || clock.closest('[hidden],[aria-hidden="true"]')
+        || !clock.checkVisibility({ checkVisibilityCSS: true })) return ''
+      return clock.textContent.match(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/)?.[0] || ''
+    }
+    const messages = rows.flatMap((row, index) => {
+      if (!['user', 'steering', 'assistant-step'].includes(row.dataset.chatFlowKind)) return []
+      if (row.dataset.chatGroupPart === 'reasoning' || row.closest('[data-step-process]')) return []
       const assistant = row.dataset.chatFlowKind === 'assistant-step'
-      const source = assistant ? find('AssistantMarkdown', 'body', row) : find('MessageItem', 'bubble', row)
+      const source = assistant ? find('AssistantMarkdown', 'body', row)
+        : row.querySelector('[data-message-bubble]') || find('MessageItem', 'bubble', row)
       if (!visible(source)) return []
-      const selectors = ['pre', 'script', 'style', 'button', '[aria-hidden="true"]', '[hidden]']
-      for (const [name, part] of [['ReasoningRow', 'root'], ['AssistantMarkdown', 'actions']]) {
-        const cls = moduleClass(name, part); if (cls) selectors.push('.' + cls)
-      }
-      const excluded = selectors.join(',')
-      const read = node => {
-        if (node.nodeType === Node.TEXT_NODE) return node.textContent
-        if (!(node instanceof Element) || node.matches(excluded)) return ''
-        const computed = getComputedStyle(node)
-        if (computed.display === 'none' || computed.visibility !== 'visible' || computed.opacity === '0') return ''
-        const children = node.matches('details:not([open])') ? [node.querySelector('summary')].filter(Boolean) : [...node.childNodes]
-        const value = children.map(read).join('')
-        return computed.display === 'inline' ? value : ' ' + value + ' '
-      }
+      if (assistant) {
+        const hasReply = [...source.childNodes].some(child =>
+          child instanceof Element ? !child.matches(excluded) : child.nodeType === Node.TEXT_NODE && child.textContent.trim())
+        if (!hasReply) return []
+        mark(row, 'data-mornye-reply')
+      } else mark(source, 'data-mornye-bubble')
       // Index rendered text only; never surface URL parameters in summaries/search.
       const value = read(source).replace(/\b(?:https?:\/\/|www\.)[^\s<>{}\[\]]+/gi, ' ').replace(/\s+/g, ' ').trim()
       const clock = find('MessageIconActions', 'timeStart', row) || find('MessageIconActions', 'timeEnd', row)
-      const time = visible(clock) ? clock.textContent.trim().split('·')[0].trim() : ''
-      return value ? [{ row, index, text: value, time, speaker: assistant ? 'MORNYE' : 'YOU' }] : []
+      if (!value) return []
+      const entry = { row, index, text: value, time: clockText(clock), speaker: assistant ? 'MORNYE' : 'YOU' }
+      if (assistant && row.dataset.chatTurn) replies.set(row.dataset.chatTurn, entry)
+      return [entry]
     })
+    for (const [turn, tail] of tails) {
+      const reply = replies.get(turn)
+      if (reply && !reply.time) reply.time = clockText(find('MessageIconActions', 'timeEnd', tail))
+    }
+    return messages
   }
-  const readSessionState = chat => {
-    if (!chat || !visible(chat)) return { state: 'IDLE', elapsed: '—' }
-    const rows = [...chat.querySelectorAll('[data-chat-flow-kind]')].filter(visible)
+  const inMain = node => visible(node) && !node.closest('[data-conversation-variant="embedded"]')
+  const firstVisible = (root, selector) => root && [...root.querySelectorAll(selector)].find(inMain)
+  const readSessionState = (chat, scope, rows) => {
+    if (!chat) return { state: 'IDLE', elapsed: '—' }
     // Historical errors must not override the current turn.
     const lastUser = rows.findLastIndex(row => row.dataset.chatFlowKind === 'user')
     const turn = rows.slice(Math.max(0, lastUser))
     const process = turn.findLast(row => row.dataset.chatFlowKind === 'turn-process')
     const label = process ? find('TurnProcessNodeView', 'label', process)?.textContent.trim() || '' : ''
-    const stop = [...document.querySelectorAll('button[aria-label="停止生成"],button[aria-label="Stop generating"]')].some(visible)
+    const stop = firstVisible(scope, 'button[aria-label="停止生成"],button[aria-label="Stop generating"]')
+    const live = firstVisible(chat, '[data-chat-running]:not([data-holding])')
+    const liveLabel = live ? (find('ChatView', 'runningText', live) || live).textContent.trim() : label
     const tool = turn.some(row => row.dataset.chatFlowKind === 'tool-call' && [...row.querySelectorAll('[data-state="running"]')].some(visible))
     const streaming = turn.some(row => [...row.querySelectorAll('[data-streaming="true"]')].some(visible))
-    const running = tool || stop || streaming || /^(?:深度求索中|Deep diving)/i.test(label)
+    const running = tool || stop || live || streaming || /^(?:深度求索中|Deep diving)/i.test(label)
     const failed = turn.some(row => ['turn-error', 'turn-max-tokens'].includes(row.dataset.chatFlowKind)) || /^(?:处理失败|Failed)$/i.test(label)
     const stopped = /^(?:已停止|Stopped)$/i.test(label)
-    const done = /^(?:用时|已完成工作|Took\b|Worked\b)/i.test(label) || turn.some(row => row.dataset.chatFlowKind === 'turn-tail')
+    const done = /^(?:用时|已完成|Took\b|Worked\b|Completed\b)/i.test(label) || turn.some(row => row.dataset.chatFlowKind === 'turn-tail')
     const state = tool ? 'TOOL' : running ? 'RUNNING' : failed ? 'ERROR' : stopped ? 'STOPPED' : done ? 'DONE' : entries.length ? 'READY' : 'IDLE'
-    const elapsed = running ? label.match(/(?:用时|Deep diving for\s+)(.+)$/i)?.[1]?.trim() || '—' : '—'
+    const elapsed = running ? liveLabel.match(/(?:用时|Deep diving for\s+)(.+)$/i)?.[1]?.replace(/[·….\s]+$/, '').trim() || '—' : '—'
     return { state, elapsed }
+  }
+  const readStats = scope => {
+    if (!scope) return {}
+    const legacy = firstVisible(scope, '[data-composer-stats]') || find('StatsPills', 'root', scope)
+    const reading = type => {
+      const pill = firstVisible(scope, '[data-composer-stat="' + type + '"]')
+      if (!pill) return inMain(legacy) ? legacy.textContent : ''
+      return pill.querySelector('button[aria-label]')?.getAttribute('aria-label') || pill.textContent
+    }
+    const counts = reading('activity').match(/(\d+)\s*(?:轮|turns?)\s*(?:[·&]\s*)?(\d+)\s*(?:步|steps?)/i)
+    const cache = reading('usage').match(/(?:缓存命中|Cache hit)\s*(\d+(?:\.\d+)?)\s*%/i)
+    return { counts, cache }
   }
   const syncSidebar = () => {
     if (disposed) return
     const sideWidth = watchedSidebar?.getBoundingClientRect().width || 0
+    const footer = watchedFooter?.getBoundingClientRect().height
+    const bottom = watchedBottom?.getBoundingClientRect().height || 0
     layer.style.setProperty('--mornye-sidebar-width', sideWidth + 'px')
+    layer.style.setProperty('--mornye-dock-bottom', (bottom + (footer ?? 40) + 10) + 'px')
+    layer.style.setProperty('--mornye-bottom-height', bottom + 'px')
     data(layer, 'sidebarCollapsed', String(sideWidth < 120))
   }
   const refresh = () => {
@@ -227,28 +286,41 @@ export function startMornyeDesktop({ css, markup }) {
     const shell = find('AppFrame', 'frame')
     const center = find('AppFrame', 'centerCol')
     const sidebar = find('AppFrame', 'sidebarCol')
-    const chat = find('ChatView', 'root')
+    const footer = sidebar && find('SidebarRoot', 'footArea', sidebar)
+    const bottom = shell?.querySelector('[data-shell-bottom]')
+    // Embedded conversations can coexist with the main session (including in the right panel).
+    const main = center?.querySelector('[data-conversation-variant="main"]')
+    const scope = main || center
+    const chat = scope && find('ChatView', 'root', scope)
     mark(shell, 'data-mornye-frame'); mark(center, 'data-mornye-center'); mark(sidebar, 'data-mornye-sidebar')
-    mark(find('SidebarRoot', 'regionArea'), 'data-mornye-sidebar-region')
+    if (sidebar) {
+      mark(footer, 'data-mornye-sidebar-footer')
+      mark(find('SidebarRoot', 'regionArea', sidebar), 'data-mornye-sidebar-region')
+      mark(find('SidebarRoot', 'root', sidebar), 'data-mornye-sidebar-root')
+      mark(find('SidebarRoot', 'newSession', sidebar), 'data-mornye-new-session')
+    }
     for (const [name, part, attribute] of [
-      ['SidebarRoot', 'root', 'data-mornye-sidebar-root'], ['SidebarRoot', 'newSession', 'data-mornye-new-session'],
       ['ConversationRoot', 'body', 'data-mornye-conversation-body'], ['ConversationRoot', 'header', 'data-mornye-chat-header'],
       ['ConversationRoot', 'tabs', 'data-mornye-chat-tabs'], ['ChatView', 'scroll', 'data-mornye-chat-scroll'],
-      ['ChatView', 'column', 'data-mornye-chat-column'], ['MessageItem', 'bubble', 'data-mornye-bubble'],
+      ['ChatView', 'column', 'data-mornye-chat-column'],
       ['InputBar', 'root', 'data-mornye-input-root'], ['InputBar', 'card', 'data-mornye-input-card'], ['InputBar', 'primary', 'data-mornye-input-primary'],
-    ]) markAll(name, part, attribute)
+    ]) if (center) markAll(name, part, attribute, center)
     const dark = document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.hasAttribute('data-ds-dark-theme')
-    const conversation = Boolean(chat && chat.getClientRects().length)
-    const nativePanel = shell && !shell.hasAttribute('data-rightbar-collapsed')
+    const conversation = inMain(chat) && !dark
+    const nativePanel = shell && (!shell.hasAttribute('data-rightbar-collapsed') || shell.hasAttribute('data-rightbar-fullscreen')
+      || firstVisible(shell, '[data-sidebar-right-panel][data-sidebar-right-open]'))
     data(document.body, 'mornyeDesktop', dark ? 'dark' : shell ? 'ready' : 'waiting')
     data(document.body, 'mornyeRail', String(!dark && conversation && !nativePanel && innerWidth >= 1180))
-    if (sidebar !== watchedSidebar) {
-      if (watchedSidebar) sidebarObserver.unobserve(watchedSidebar)
+    if (sidebar !== watchedSidebar || footer !== watchedFooter || bottom !== watchedBottom) {
+      sidebarObserver.disconnect()
       watchedSidebar = sidebar
-      if (watchedSidebar) sidebarObserver.observe(watchedSidebar)
+      watchedFooter = footer
+      watchedBottom = bottom
+      for (const node of [sidebar, footer, bottom]) if (node) sidebarObserver.observe(node)
+      syncSidebar()
     }
-    syncSidebar()
-    const newEntries = readVisibleMessages()
+    const rows = conversation ? [...chat.querySelectorAll('[data-chat-flow-kind]')].filter(inMain) : []
+    const newEntries = readVisibleMessages(rows)
     const changed = entries.length !== newEntries.length || newEntries.some((entry, i) => entry.row !== entries[i]?.row)
     entries = newEntries
     const next = entries.map(entry => entry.speaker + ':' + entry.time + ':' + entry.text).join('\n')
@@ -262,7 +334,7 @@ export function startMornyeDesktop({ css, markup }) {
     }
     text('mornye-recent-count', Math.min(entries.length, 3) + ' / 3 RECENT')
     text('mornye-loaded-count', entries.length + ' LOADED')
-    const { state, elapsed } = readSessionState(chat)
+    const { state, elapsed } = readSessionState(conversation ? chat : null, scope, rows)
     data(document.body, 'mornyeSessionState', state.toLowerCase())
     data(byId('mornye-run-state'), 'state', state.toLowerCase())
     byId('mornye-run-state').setAttribute('aria-label', state)
@@ -271,14 +343,13 @@ export function startMornyeDesktop({ css, markup }) {
     text('mornye-connection-state', 'DESKTOP  ·  LOCAL')
     text('mornye-web-state', 'DESKTOP / LOCAL')
     text('mornye-turn-count', 'VISIBLE ' + entries.length)
-    const stats = document.querySelector('[data-composer-stats]')?.textContent || find('StatsPills', 'root')?.textContent || ''
-    const counts = stats.match(/(\d+)\s*(?:轮|turns?)\s*(?:[·&]\s*)?(\d+)\s*(?:步|steps?)/i)
-    const cache = stats.match(/(?:缓存命中|Cache hit)\s*(\d+(?:\.\d+)?)%/i)
+    const { counts, cache } = readStats(conversation ? scope : null)
     text('mornye-cache-hit', cache ? cache[1] + '%' : '—')
     byId('mornye-cache-meter').style.width = cache ? Math.min(100, Number(cache[1])) + '%' : '0%'
     text('mornye-stat-turn', counts?.[1] || '—')
     text('mornye-stat-steps', counts?.[2] || '—')
-    const toolLabel = [...document.querySelectorAll('[data-session-stats-details] dt')].find(node =>
+    const canReadDialog = conversation && (!main || firstVisible(main, '[data-composer-stat="activity"] [aria-expanded="true"]'))
+    const toolLabel = canReadDialog && [...document.querySelectorAll('[data-session-stats-details] dt')].find(node =>
       visible(node) && /^(?:工具调用用时|Tool time)$/i.test(node.textContent.trim()))
     const toolValue = toolLabel?.nextElementSibling
     text('mornye-stat-tool-time', toolValue?.tagName === 'DD' && visible(toolValue) ? toolValue.textContent.trim() : '—')
@@ -288,17 +359,26 @@ export function startMornyeDesktop({ css, markup }) {
   const schedule = () => { if (!disposed && !frame) frame = requestAnimationFrame(refresh) }
   const sidebarObserver = new ResizeObserver(syncSidebar)
   const observer = new MutationObserver(records => {
-    if (records.some(record => !layer.contains(record.target) && record.target !== style)) schedule()
+    let dirty = false
+    for (const record of records) {
+      const node = record.target
+      if (layer.contains(node) || node === style) continue
+      dirty = true
+      if (document.head.contains(node)) classes.clear()
+    }
+    if (dirty) schedule()
   })
   observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['data-rightbar-collapsed', 'data-sidebar-collapsed', 'data-ds-dark-theme', 'aria-label', 'aria-selected', 'data-chat-flow-kind', 'data-streaming', 'data-state', 'hidden', 'aria-hidden', 'open', 'class', 'style'] })
+    attributeFilter: ['data-rightbar-collapsed', 'data-rightbar-fullscreen', 'data-sidebar-right-open', 'data-sidebar-collapsed', 'data-ds-dark-theme',
+      'data-conversation-session', 'data-content-phase', 'data-chat-group-part', 'data-turn-process-hidden', 'data-holding',
+      'aria-label', 'aria-selected', 'aria-expanded', 'data-chat-flow-kind', 'data-streaming', 'data-state', 'hidden', 'aria-hidden', 'open', 'class', 'style'] })
   listen(window, 'resize', schedule)
   paintPreferences()
   setAppearanceOpen(false)
   refresh()
   return () => {
     disposed = true
-    observer.disconnect(); sidebarObserver.disconnect(); watchedSidebar = null
+    observer.disconnect(); sidebarObserver.disconnect(); watchedSidebar = watchedFooter = watchedBottom = null
     abort.abort(); cancelAnimationFrame(frame); clearTimeout(timer)
     focusedRow?.removeAttribute('data-mornye-conversation-focus')
     for (const [node, keys] of tagged) for (const key of keys) node.removeAttribute(key)

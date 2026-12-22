@@ -1,8 +1,9 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:MornyeName = 'dsh-mornye-desktop-skin'
-$script:MornyeVersion = '0.4.2'
-$script:RequiredDesktop = '0.1.7-rc.2'
+$script:MornyeVersion = '0.4.3'
+$script:RequiredDesktop = '0.3.0-rc.4'
+$script:PluginFiles = @('index.js', 'cordis.patch.yml', 'client.js', 'package.json')
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Get-MornyePaths([string]$DshPath, [string]$DshHome) {
@@ -58,6 +59,70 @@ function Enter-ProfileLock($Paths) {
   catch { throw "The desktop profile is locked. Quit DSH and other plugin installers. Lock: $lockPath" }
   $bytes = $script:Utf8.GetBytes("$PID`n"); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush()
   return $stream
+}
+function Get-MornyeUpgradeState($Paths) {
+  $profile = Read-Json $Paths.Manifest
+  if (-not (Test-Path -LiteralPath $Paths.State -PathType Leaf)) { throw 'No managed installation to upgrade. Omit -Upgrade for a fresh install.' }
+  $state = Read-Json $Paths.State
+  $dependency = 'file:' + $Paths.Extension.Replace('\', '/')
+  if ($state.name -ne $script:MornyeName -or $state.version -notmatch '^0\.4\.[0-2]$' -or $state.dependency -ne $dependency) {
+    throw 'Expected a managed Mornye desktop skin 0.4.0 through 0.4.2 in this data directory.'
+  }
+  if ($profile.name -ne 'dsh-profile-desktop' -or $profile.dependencies.PSObject.Properties[$script:MornyeName].Value -ne $dependency -or
+      @($profile.dsh.profile.bundles | Where-Object { $_ -eq $script:MornyeName }).Count -ne 1) {
+    throw 'The desktop profile no longer registers this skin exactly once. Check its plugin settings.'
+  }
+  # Never follow a link into another plugin or overwrite a separately edited copy.
+  foreach ($path in @($Paths.State, $Paths.Extension, $Paths.Module, (Split-Path -Parent $Paths.Extension), (Split-Path -Parent $Paths.Module))) {
+    if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing to upgrade through a link: $path" }
+  }
+  foreach ($file in $script:PluginFiles) {
+    $left = Join-Path $Paths.Extension $file
+    $right = Join-Path $Paths.Module $file
+    foreach ($path in @($left, $right)) {
+      $item = Get-Item -LiteralPath $path -Force
+      if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Expected a regular plugin file: $path" }
+    }
+    if ((Get-FileHashText $left) -ne (Get-FileHashText $right)) { throw "Installed copies differ; preserve local edits before upgrading: $file" }
+  }
+  $old = Read-Json (Join-Path $Paths.Extension 'package.json')
+  if ($old.name -ne $script:MornyeName -or $old.version -ne $state.version) { throw 'Skin version does not match its installation record.' }
+  return $state
+}
+function Set-MornyeFile([string]$Path, [byte[]]$Bytes) {
+  $tempFile = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+  try {
+    [IO.File]::WriteAllBytes($tempFile, $Bytes)
+    [IO.File]::Replace($tempFile, $Path, [NullString]::Value)
+  } finally {
+    if ([IO.File]::Exists($tempFile)) { Remove-Item -LiteralPath $tempFile -Force }
+  }
+}
+function Update-MornyeDesktop($Paths, [string]$Source) {
+  $lock = Enter-ProfileLock $Paths
+  $saved = @{}
+  try {
+    Assert-Stopped $Paths
+    $state = Get-MornyeUpgradeState $Paths
+    foreach ($file in $script:PluginFiles) {
+      $payload = [IO.File]::ReadAllBytes((Join-Path $Source $file))
+      foreach ($directory in @($Paths.Extension, $Paths.Module)) {
+        $path = Join-Path $directory $file
+        $previous = [IO.File]::ReadAllBytes($path)
+        Set-MornyeFile $path $payload
+        $saved[$path] = $previous
+        if ((Get-FileHashText $path) -ne (Get-FileHashText (Join-Path $Source $file))) { throw "Upgrade verification failed: $file" }
+      }
+    }
+    # Leave the profile and its original uninstall baseline byte-for-byte intact.
+    $state.version = $script:MornyeVersion
+    Set-MornyeFile $Paths.State ($script:Utf8.GetBytes(($state | ConvertTo-Json -Depth 100) + [Environment]::NewLine))
+  } catch {
+    foreach ($path in $saved.Keys) { Set-MornyeFile $path $saved[$path] }
+    throw
+  } finally {
+    $lock.Dispose(); Remove-Item -LiteralPath (Join-Path $Paths.Profile 'lock') -Force
+  }
 }
 function Remove-OwnedDirectory([string]$Path, [string]$ExpectedParent) {
   $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
