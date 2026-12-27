@@ -1,6 +1,6 @@
 // Child of desktop-native.test.mjs only. Electron reads its own packaged modules.
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,7 +10,7 @@ const home = process.cwd()
 assert.ok(process.send && process.env.ELECTRON_RUN_AS_NODE === '1')
 assert.equal(resolve(process.env.DSH_HOME), home)
 assert.equal(resolve(profileDir), join(home, 'profiles/desktop'))
-assert.match(home, /[\\/]work[\\/]native-rc4-[a-z0-9]+$/i)
+assert.match(home, /[\\/]work[\\/]native-mornye-[a-z0-9]+$/i)
 const require = createRequire(join(runtime, 'package.json'))
 const fromDsh = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)))
 let app
@@ -19,7 +19,9 @@ try {
   const { runProfile } = await fromDsh('dsh/profile-boot')
   const { createUserMessage, createAssistantMessage } = await fromDsh('dsh-llm')
   const installAnchor = require.resolve('@deepseek-ai/dsh/package.json')
-  assert.equal(JSON.parse(readFileSync(installAnchor, 'utf8')).version, '0.3.0-rc.4')
+  const version = JSON.parse(readFileSync(installAnchor, 'utf8')).version
+  const pkg = JSON.parse(readFileSync(join(profileDir, 'node_modules/dsh-mornye-desktop-skin/package.json'), 'utf8'))
+  assert.ok(pkg.mornye.supportedDesktopVersions.includes(version), 'Unsupported DSH version ' + version)
   const profile = loadProfileDirectory('dsh', profileDir, installAnchor)
   app = await runProfile({
     environment: loadLayeredEnv('dsh'), profile: 'desktop', resolvedProfile: { profile, installAnchor },
@@ -31,6 +33,7 @@ try {
   await ctx.get('loader')?.await()
   const cwd = join(home, '观测记录')
   mkdirSync(cwd)
+  writeFileSync(join(cwd, 'observation.txt'), 'Synthetic workspace for sidebar testing.\n')
   const workspace = await ctx.workspaceRegistry.create(cwd)
   const { agent } = await ctx.agents.create({ sessionId: 'session-' + crypto.randomUUID(), meta: { cwd } })
   await workspace.attachSession(agent.id)
@@ -60,7 +63,7 @@ try {
   const origin = ctx.webServer.getOrigin()
   await ctx.emit(ctx.webServer, 'webserver/entry-url', origin, entries)
   const entry = entries.find(item => item.open) || entries[0]
-  process.send({ type: 'ready', url: entry?.url || origin })
+  process.send({ type: 'ready', version, url: entry?.url || origin })
 } catch (error) {
   process.send({ type: 'failed', message: error.message })
   if (app) await app.shutdown.shutdown(1)

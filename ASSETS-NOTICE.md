@@ -7,3 +7,5 @@
 DeepSeek、DeepSeek Harness 及其标识属于各自权利人。本项目为非官方第三方视觉皮肤，不代表 DeepSeek 或库洛游戏的支持、背书或合作。
 
 发行包仅包含皮肤、安装工具及说明，不包含 DeepSeek Harness 程序、官方运行时、字体、用户配置、API Key 或对话数据。
+
+桌面插件的 `icon.png`、预览截图和 `client.js` 内嵌的头像沿用上述角色素材，适用相同的权利说明。

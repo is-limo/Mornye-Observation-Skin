@@ -2,19 +2,20 @@
 param([string]$DshPath, [string]$DshHome, [switch]$CheckOnly, [switch]$Upgrade)
 . (Join-Path $PSScriptRoot 'scripts\desktop-common.ps1')
 $paths = Get-MornyePaths $DshPath $DshHome
-Assert-DesktopVersion $paths
+$desktopVersion = Assert-DesktopVersion $paths
 if (-not (Test-Path -LiteralPath $paths.Manifest -PathType Leaf)) { throw 'Launch the official desktop app once to initialize its desktop profile.' }
-$source = Join-Path $PSScriptRoot 'dist\desktop'
-if (-not (Test-Path -LiteralPath $source)) { $source = Join-Path $PSScriptRoot 'desktop-plugin' }
-$pkg = Read-Json (Join-Path $source 'package.json')
-if ($pkg.name -ne $script:MornyeName -or $pkg.version -ne $script:MornyeVersion -or $pkg.mornye.desktopVersion -ne $script:RequiredDesktop) { throw 'Build the matching desktop plugin first (node scripts/build-desktop.mjs).' }
-foreach ($file in $script:PluginFiles) {
-  if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) { throw "Incomplete release: $file" }
-}
+$source = Get-MornyePayload $PSScriptRoot
 $profile = Read-Json $paths.Manifest
 if ($profile.name -ne 'dsh-profile-desktop') { throw 'The selected data directory is not a desktop profile.' }
+if (Test-Path -LiteralPath $paths.State -PathType Leaf) {
+  $installed = Read-Json $paths.State
+  if ($installed.name -eq $script:MornyeName -and $installed.version -eq $script:MornyeVersion -and
+      -not (Test-MornyePayloadMatch $paths $source)) {
+    throw "Mornye $script:MornyeVersion already exists with different files (possibly a local preview). Back up local changes, run uninstall-desktop.ps1 first, then reinstall from this release."
+  }
+}
 if ($Upgrade -and $CheckOnly) { $null = Get-MornyeUpgradeState $paths }
-if ($CheckOnly) { Write-Host "Compatible: desktop $script:RequiredDesktop, skin $script:MornyeVersion. No files changed."; return }
+if ($CheckOnly) { Write-Host "Compatible: desktop $desktopVersion, skin $script:MornyeVersion. No files changed."; return }
 Assert-Stopped $paths
 if ($Upgrade) {
   Update-MornyeDesktop $paths $source

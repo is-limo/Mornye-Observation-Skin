@@ -1,8 +1,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:MornyeName = 'dsh-mornye-desktop-skin'
-$script:MornyeVersion = '0.4.5'
-$script:RequiredDesktop = '0.3.0-rc.4'
+$script:MornyeVersion = '0.5.0'
+$script:SupportedDesktops = @('0.3.0-rc.5', '0.4.0-rc.1')
 # Rollback verifies package ownership through the manifest before removing files.
 $script:PluginFiles = @('package.json', 'index.js', 'cordis.patch.yml', 'client.js')
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -46,10 +46,39 @@ function Assert-DesktopVersion($Paths) {
     if ($entry.size -gt 1048576) { throw 'Unexpected desktop manifest size.' }
     $null = $stream.Seek(8 + [long]$headerSize + [long]$entry.offset, [IO.SeekOrigin]::Begin)
     $manifest = $script:Utf8.GetString($reader.ReadBytes($entry.size)) | ConvertFrom-Json
-    if ($manifest.name -ne '@deepseek-ai/dsh-desktop' -or $manifest.version -ne $script:RequiredDesktop) {
-      throw "This release requires desktop $script:RequiredDesktop; found $($manifest.name) $($manifest.version)."
+    if ($manifest.name -cne '@deepseek-ai/dsh-desktop' -or $manifest.version -isnot [string] -or $script:SupportedDesktops -cnotcontains $manifest.version) {
+      throw "This release requires desktop $($script:SupportedDesktops -join ' or '); found $($manifest.name) $($manifest.version)."
     }
+    return $manifest.version
   } finally { $reader.Dispose(); $stream.Dispose() }
+}
+function Assert-MornyePackage($Package) {
+  if ($Package.name -cne $script:MornyeName -or $Package.version -cne $script:MornyeVersion -or
+      $Package.mornye.desktopVersion -cne $script:SupportedDesktops[-1] -or
+      $Package.mornye.supportedDesktopVersions -isnot [array] -or
+      ($Package.mornye.supportedDesktopVersions -join '|') -cne ($script:SupportedDesktops -join '|') -or
+      $Package.engines.dsh -cne ($script:SupportedDesktops -join ' || ')) {
+    throw 'Desktop package and installer versions must match. Rebuild from the same release.'
+  }
+}
+function Get-MornyePayload([string]$Root) {
+  $source = Join-Path $Root 'dist\desktop'
+  if (-not (Test-Path -LiteralPath $source -PathType Container)) { $source = Join-Path $Root 'desktop-plugin' }
+  Assert-MornyePackage (Read-Json (Join-Path $source 'package.json'))
+  foreach ($file in $script:PluginFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) { throw "Incomplete release: $file" }
+  }
+  return $source
+}
+function Test-MornyePayloadMatch($Paths, [string]$Source) {
+  foreach ($directory in @($Paths.Extension, $Paths.Module)) {
+    foreach ($file in $script:PluginFiles) {
+      $path = Join-Path $directory $file
+      if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+          (Get-FileHashText $path) -cne (Get-FileHashText (Join-Path $Source $file))) { return $false }
+    }
+  }
+  return $true
 }
 function Read-Json([string]$Path) { return [IO.File]::ReadAllText($Path, $script:Utf8) | ConvertFrom-Json }
 function Write-Json([string]$Path, $Value) { [IO.File]::WriteAllText($Path, (($Value | ConvertTo-Json -Depth 100) + "`n"), $script:Utf8) }
@@ -66,8 +95,8 @@ function Get-MornyeUpgradeState($Paths) {
   if (-not (Test-Path -LiteralPath $Paths.State -PathType Leaf)) { throw 'No managed installation to upgrade. Omit -Upgrade for a fresh install.' }
   $state = Read-Json $Paths.State
   $dependency = 'file:' + $Paths.Extension.Replace('\', '/')
-  if ($state.name -ne $script:MornyeName -or $state.version -notmatch '^0\.4\.[0-4]$' -or $state.dependency -ne $dependency) {
-    throw 'Expected a managed Mornye desktop skin 0.4.0 through 0.4.4 in this data directory.'
+  if ($state.name -ne $script:MornyeName -or $state.version -notmatch '^0\.4\.[0-5]$' -or $state.dependency -ne $dependency) {
+    throw 'Expected a managed Mornye desktop skin 0.4.0 through 0.4.5 in this data directory.'
   }
   if ($profile.name -ne 'dsh-profile-desktop' -or $profile.dependencies.PSObject.Properties[$script:MornyeName].Value -ne $dependency -or
       @($profile.dsh.profile.bundles | Where-Object { $_ -eq $script:MornyeName }).Count -ne 1) {

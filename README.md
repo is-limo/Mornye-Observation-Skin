@@ -1,24 +1,37 @@
-# 莫宁 Observation Skin
+# 莫宁观测台 · Mornye Observation Skin
 
-DeepSeek Harness 的非官方莫宁视觉皮肤：浅蓝灰观测工作台、细线轨道、外观控制器与本地聊天导航。
+适用于 Windows DeepSeek Harness Desktop 的非官方浅色皮肤。可以在右侧观测栏查看当前会话状态、搜索已加载的消息，点击摘要跳回原文。
 
-**桌面版 0.4.5 适配 Windows DeepSeek Harness `0.3.0-rc.4`。** 使用原生客户端插件接口，不修改官方程序文件。
+**[桌面版 v0.5.0](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.5.0)** 支持 DSH `0.4.0-rc.1` 和 `0.3.0-rc.5`。
 
-- [安装、原地升级、卸载与源码构建](README.desktop.zh-CN.md)
-- [发行版本与校验文件](https://github.com/is-limo/Mornye-Observation-Skin/releases)
+## 安装或升级
 
-![莫宁桌面观测台布局预览，使用合成示例内容](docs/desktop-preview.png)
+两种安装方式任选一种。已经安装过的用户请沿用原来的方式。
 
-| 发行版 | 适用程序 | 安装入口 |
-| --- | --- | --- |
-| **0.4.5 Desktop** | Windows DSH Desktop `0.3.0-rc.4` | `install-desktop.ps1`，已安装 0.4.0–0.4.4 时加 `-Upgrade` |
-| [0.4.2 Desktop](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.4.2) | Windows DSH Desktop `0.1.7-rc.2` | 使用对应旧版发行包 |
-| 0.3.1 Legacy Web | `@deepseek-ai/dsh@0.1.0-rc.6` | `install.ps1`，见[旧版说明](README.zh-CN.md) |
+| 下载 | 安装方法 |
+| --- | --- |
+| [Windows 离线 ZIP](https://github.com/is-limo/Mornye-Observation-Skin/releases/download/v0.5.0/Mornye-Observation-Skin-Desktop-0.5.0.zip) | 完全退出 DSH，解压到新文件夹，双击 **Setup.cmd**。使用本项目安装器安装的 v0.4.0 至 v0.4.5 可原地升级。 |
+| [插件管理器 TGZ](https://github.com/is-limo/Mornye-Observation-Skin/releases/download/v0.5.0/dsh-mornye-desktop-skin-0.5.0.tgz) | 把文件放到固定目录，无需解压。在 DSH 的「插件 → 添加插件」中粘贴完整文件路径，安装后启用。 |
 
-旧版 Web 插件保留在仓库根目录；桌面插件源码在 `desktop/`。请按对应说明安装，两个版本的安装入口和配置 profile 不同。
+启动 DSH，切到浅色主题，打开一条已有对话。若只看到顶栏的外观按钮，请收起原生右栏，并将窗口加宽到 1180 CSS 像素以上。深色主题保留 DSH 原生界面。
 
-桌面版在浅色主题下提供完整视觉效果；窄窗口收起观测栏，原生工具面板打开时优先显示官方面板，深色主题回退到官方呈现。外观选项保存在本机；聊天摘要只在页面内存中处理，没有第三方遥测、CDN 或远程脚本。完整数据边界见 [PRIVACY.md](PRIVACY.md)。
+[安装、升级和卸载说明](README.desktop.zh-CN.md) · [发行包与 SHA-256 校验文件](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.5.0) · [版本记录](CHANGELOG.md)
 
-中文名为「莫宁」；Mornye / MORNYE 为包名、文件名与界面字标。
+![莫宁观测台在 DSH 0.4.0-rc.1 中的界面，使用合成示例对话](docs/desktop-preview.png)
 
-原始代码、样式和文档采用 [MIT 许可](LICENSE)。角色美术及第三方标识不在 MIT 授权范围内，见 [素材归属说明](ASSETS-NOTICE.md)。本项目不隶属于 DeepSeek 或库洛游戏。
+## 版本对照
+
+| DSH 版本 | 对应皮肤版本 |
+| --- | --- |
+| Windows Desktop `0.4.0-rc.1` 或 `0.3.0-rc.5` | [v0.5.0 Desktop](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.5.0) |
+| Windows Desktop `0.3.0-rc.4` | [v0.4.5 Desktop](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.4.5) |
+| Windows Desktop `0.1.7-rc.2` | [v0.4.2 Desktop](https://github.com/is-limo/Mornye-Observation-Skin/releases/tag/v0.4.2) |
+| Web `@deepseek-ai/dsh@0.1.0-rc.6` | [v0.3.1 Legacy Web](README.zh-CN.md) |
+
+桌面版源码在 [desktop/](desktop/)，可直接打包的桌面插件在 [packages/mornye-desktop/](packages/mornye-desktop/)。根目录的 `package.json` 保留旧版 Web 入口。构建和验证步骤见[桌面版说明](README.desktop.zh-CN.md#源码构建与验证)。
+
+## 隐私与许可
+
+外观偏好保存在本机。搜索索引只在页面内存中处理，皮肤不发起网络请求。详见[隐私说明](PRIVACY.md)。
+
+原始代码、样式和文档采用 [MIT 许可](LICENSE)。角色美术和第三方标识不在 MIT 授权范围内，详见[素材归属说明](ASSETS-NOTICE.md)。本项目不隶属于 DeepSeek 或库洛游戏。

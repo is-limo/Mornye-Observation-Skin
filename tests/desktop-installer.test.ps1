@@ -1,4 +1,8 @@
-param([string]$PackageDirectory, [ValidateSet('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4')][string]$FromVersion = '0.4.4')
+param(
+  [string]$PackageDirectory,
+  [ValidateSet('0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5')][string]$FromVersion = '0.4.5',
+  [ValidateSet('0.3.0-rc.5','0.4.0-rc.1')][string]$DesktopVersion = '0.4.0-rc.1'
+)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path $repo ('work\installer-test-' + [Guid]::NewGuid().ToString('N'))
@@ -28,8 +32,20 @@ $manifestPath = Join-Path $profileDir 'package.json'
 $original = '{"name":"dsh-profile-desktop","private":true,"dependencies":{"other-plugin":"file:../other"},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app","other-plugin"]}}}'
 [IO.File]::WriteAllText($manifestPath, $original, $utf8)
 [IO.File]::WriteAllText((Join-Path $profileDir 'cordis.patch.yml'), '# preserve exactly', $utf8)
-Write-TestArchive '0.3.0-rc.4'
-& (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData -CheckOnly
+$installerPath = Join-Path $repo 'install-desktop.ps1'
+$setupPath = Join-Path $repo 'setup-local.ps1'
+foreach ($incompatible in @('0.3.0-rc.4', '0.3.0-rc.6', '0.4.0-alpha.3', '0.4.0-rc.2', '0.4.0', '0.4.0-RC.1')) {
+  Write-TestArchive $incompatible
+  try { & $installerPath -DshPath $testApp -DshHome $testData; throw "Unexpected install on $incompatible" }
+  catch { if ($_.Exception.Message -notmatch 'requires desktop') { throw } }
+}
+if ([IO.File]::ReadAllText($manifestPath) -cne $original) { throw 'Wrong desktop versions changed the profile' }
+foreach ($compatible in @('0.3.0-rc.5', '0.4.0-rc.1')) {
+  Write-TestArchive $compatible
+  & $setupPath -DshPath $testApp -DshHome $testData -CheckOnly
+}
+Write-TestArchive $DesktopVersion
+& $installerPath -DshPath $testApp -DshHome $testData -CheckOnly
 if (Test-Path -LiteralPath (Join-Path $testData 'extensions')) { throw 'CheckOnly changed files' }
 # A first install must not leave a half-created extension that prevents retry.
 $heldSource = [IO.File]::Open((Join-Path $pluginBuild 'client.js'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
@@ -50,6 +66,24 @@ if ($installed.dsh.profile.bundles -notcontains 'dsh-mornye-desktop-skin') { thr
 if (-not (Test-Path -LiteralPath (Join-Path $profileDir 'node_modules\dsh-mornye-desktop-skin\client.js'))) { throw 'Missing client payload' }
 try { & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData; throw 'duplicate unexpectedly installed' }
 catch { if ($_.Exception.Message -notmatch 'already exists') { throw } }
+# A local preview used the same version number. Never replace it based on its number alone.
+& $setupPath -DshPath $testApp -DshHome $testData -CheckOnly
+$extensionDir = Join-Path $testData 'extensions\dsh-mornye-desktop-skin'
+$moduleDir = Join-Path $profileDir 'node_modules\dsh-mornye-desktop-skin'
+$previewManifest = [IO.File]::ReadAllText($manifestPath)
+foreach ($directory in @($extensionDir, $moduleDir)) {
+  [IO.File]::WriteAllText((Join-Path $directory 'client.js'), '// local preview', $utf8)
+}
+foreach ($upgrade in @($false, $true)) {
+  try { & $installerPath -DshPath $testApp -DshHome $testData -Upgrade:$upgrade; throw 'Overwrote a local preview' }
+  catch { if ($_.Exception.Message -notmatch 'uninstall-desktop.ps1') { throw } }
+}
+$previewCheck = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupPath -DshPath $testApp -DshHome $testData -CheckOnly
+if ($LASTEXITCODE -ne 1 -or ($previewCheck -join ' ') -notmatch 'uninstall-desktop.ps1') { throw 'Setup must explain how to replace the local preview' }
+foreach ($directory in @($extensionDir, $moduleDir)) {
+  if ([IO.File]::ReadAllText((Join-Path $directory 'client.js')) -cne '// local preview') { throw 'Preview silently overwritten' }
+}
+if ([IO.File]::ReadAllText($manifestPath) -cne $previewManifest) { throw 'Preview check changed registration' }
 & (Join-Path $repo 'uninstall-desktop.ps1') -DshPath $testApp -DshHome $testData
 if ([IO.File]::ReadAllText($manifestPath) -cne $original) { throw 'Original manifest was not restored byte for byte' }
 if ([IO.File]::ReadAllText((Join-Path $profileDir 'cordis.patch.yml')) -cne '# preserve exactly') { throw 'User patch changed' }
@@ -61,8 +95,6 @@ $modified.dsh.profile.bundles += 'later-plugin'
 # Simulate DSH updating its own profile after a managed skin installation.
 $beforeUpgrade = [IO.File]::ReadAllText($manifestPath)
 $stateFile = Join-Path $profileDir '.mornye-desktop-skin-state.json'
-$extensionDir = Join-Path $testData 'extensions\dsh-mornye-desktop-skin'
-$moduleDir = Join-Path $profileDir 'node_modules\dsh-mornye-desktop-skin'
 $state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
 $state.version = $FromVersion
 [IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json -Depth 20), $utf8)
@@ -70,12 +102,15 @@ foreach ($directory in @($extensionDir, $moduleDir)) {
   $pluginFile = Join-Path $directory 'package.json'
   $plugin = [IO.File]::ReadAllText($pluginFile) | ConvertFrom-Json
   $plugin.version = $FromVersion
-  if ($FromVersion -notin @('0.4.3','0.4.4')) { $plugin.mornye.desktopVersion = '0.1.7-rc.2' }
+  $plugin.mornye.desktopVersion = if ($FromVersion -in @('0.4.3','0.4.4','0.4.5')) { '0.3.0-rc.4' } else { '0.1.7-rc.2' }
   [IO.File]::WriteAllText($pluginFile, ($plugin | ConvertTo-Json -Depth 20), $utf8)
   [IO.File]::WriteAllText((Join-Path $directory 'client.js'), '// previous client', $utf8)
 }
-$installerPath = Join-Path $repo 'install-desktop.ps1'
 $moduleClient = Join-Path $moduleDir 'client.js'
+Write-TestArchive '0.4.0-rc.2'
+try { & $installerPath -DshPath $testApp -DshHome $testData -Upgrade; throw 'Unsupported desktop accepted for upgrade' }
+catch { if ($_.Exception.Message -notmatch 'requires desktop') { throw } }
+Write-TestArchive $DesktopVersion
 & $installerPath -DshPath $testApp -DshHome $testData -Upgrade -CheckOnly
 if ([IO.File]::ReadAllText($moduleClient) -ne '// previous client') { throw 'Upgrade check wrote the client' }
 [IO.File]::WriteAllText($moduleClient, '// locally edited', $utf8)
@@ -103,7 +138,7 @@ if ([IO.File]::ReadAllText((Join-Path $extensionDir 'client.js')) -cne '// previ
 & $installerPath -DshPath $testApp -DshHome $testData -Upgrade
 if ([IO.File]::ReadAllText($manifestPath) -cne $beforeUpgrade) { throw 'Upgrade changed desktop profile' }
 $afterState = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
-if ($afterState.version -ne '0.4.5' -or $afterState.originalManifestBase64 -cne $state.originalManifestBase64 -or $afterState.installedManifestSha256 -ne $state.installedManifestSha256) { throw 'Upgrade lost original recovery data' }
+if ($afterState.version -ne '0.5.0' -or $afterState.originalManifestBase64 -cne $state.originalManifestBase64 -or $afterState.installedManifestSha256 -ne $state.installedManifestSha256) { throw 'Upgrade lost original recovery data' }
 foreach ($directory in @($extensionDir, $moduleDir)) {
   foreach ($file in @('package.json', 'client.js', 'index.js', 'cordis.patch.yml')) {
     if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $pluginBuild $file)).Hash) { throw "Incorrect upgrade: $file" }
@@ -116,4 +151,4 @@ if ($after.dependencies.'later-plugin' -ne '1.0.0' -or $after.dependencies.'othe
 Write-TestArchive '0.3.0-rc.3'
 try { & (Join-Path $repo 'install-desktop.ps1') -DshPath $testApp -DshHome $testData; throw 'wrong version unexpectedly installed' }
 catch { if ($_.Exception.Message -notmatch 'requires desktop') { throw } }
-Write-Host 'Desktop installer checks passed: dry run, offline install, duplicate guard, exact rollback, managed upgrade, drift and lock guards, preservation of later changes, version guard.'
+Write-Host "Desktop installer checks passed for DSH $DesktopVersion (upgrade from $FromVersion): dry run, offline install, preview guard, exact rollback, managed upgrade, drift and lock guards, preservation of later changes, version guard."

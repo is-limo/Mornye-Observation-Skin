@@ -1,0 +1,66 @@
+{
+  "name": "dsh-mornye-desktop-skin",
+  "version": "0.5.0",
+  "description": "Light observation workspace with a sidebar identity card and local chat search for DeepSeek Harness Desktop.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./icon": "./icon.png",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.png",
+    "preview.png",
+    "screenshots.json",
+    "ASSETS-NOTICE.md",
+    "PRIVACY.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
+  },
+  "mornye": {
+    "desktopVersion": "0.4.0-rc.1",
+    "visualOnly": true,
+    "supportedDesktopVersions": [
+      "0.3.0-rc.5",
+      "0.4.0-rc.1"
+    ]
+  },
+  "license": "MIT",
+  "author": "is-limo",
+  "homepage": "https://github.com/is-limo/Mornye-Observation-Skin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/is-limo/Mornye-Observation-Skin.git",
+    "directory": "packages/mornye-desktop"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "theme",
+    "mornye",
+    "莫宁",
+    "观测台",
+    "皮肤"
+  ],
+  "engines": {
+    "dsh": "0.3.0-rc.5 || 0.4.0-rc.1"
+  },
+  "icon": "./icon.png"
+}
